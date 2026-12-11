@@ -33,6 +33,11 @@
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <comment>Enables logging data in array format. This improves human readability but increases size of the file.</comment>
                 </field>
+                <field id="is_active_log_personal_data_masking" translate="label comment" type="select" sortOrder="3" showInDefault="1">
+                    <label>Mask personal data in logs</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Replaces customer names, addresses, e-mail addresses, phone numbers and bank details in connector logs with [REDACTED]. Passwords and API tokens are always masked, whatever this is set to. Turn off only temporarily, to debug an address or contact mapping.</comment>
+                </field>
                 <field id="is_active_mail_log" translate="label" type="select" sortOrder="3" showInDefault="1">
                     <label>Enable logging to Email</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>

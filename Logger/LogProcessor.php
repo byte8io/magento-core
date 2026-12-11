@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Byte8\Core\Logger;
 
+use Byte8\Core\Logger\Processor\RedactSensitiveData;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Logger\Monolog;
 
@@ -29,6 +30,10 @@ class LogProcessor extends Monolog implements LogProcessorInterface
         array $processors = []
     ) {
         $handlers = $this->filterHandlers($handlers);
+        // Appended last so it also masks whatever earlier processors add. Built
+        // here, not injected, so every subclass and virtual type gets it without
+        // having to pass it through its own constructor.
+        $processors[] = new RedactSensitiveData($this->scopeConfig);
         parent::__construct($name, $handlers, $processors);
     }
 
