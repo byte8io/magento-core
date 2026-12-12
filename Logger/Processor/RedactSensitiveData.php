@@ -15,9 +15,12 @@ use function is_bool;
 use function is_numeric;
 use function is_object;
 use function is_string;
+use function json_decode;
+use function json_encode;
 use function preg_replace;
 use function str_contains;
 use function str_replace;
+use function strlen;
 use function strtolower;
 
 /**
@@ -112,6 +115,14 @@ class RedactSensitiveData
         'taxvat' => true,
         'taxidnumber' => true,
         'postnumber' => true,
+        // PlentyONE contact record
+        'privatephone' => true,
+        'privatefax' => true,
+        'privatemobile' => true,
+        'ebayname' => true,
+        'paypalpayerid' => true,
+        'klarnapersonalid' => true,
+        'dhlpostident' => true,
     ];
 
     /**
@@ -119,7 +130,7 @@ class RedactSensitiveData
      * billing_firstname, ...). Numeric and boolean values are left alone so
      * flags such as is_active_order_email keep their value.
      */
-    private const PERSONAL_KEY_FRAGMENTS = ['email', 'firstname', 'lastname', 'telephone'];
+    private const PERSONAL_KEY_FRAGMENTS = ['email', 'firstname', 'lastname', 'telephone', 'phone'];
 
     /**
      * PlentyONE payment property type IDs that describe the payer
@@ -201,18 +212,14 @@ class RedactSensitiveData
             }
 
             $normalizedKey = is_string($key) ? $this->normalizeKey($key) : $parentKey;
+            $childInsidePayment = $insidePayment || (is_string($key) && $this->isPaymentKey($key));
 
             if (is_string($key) && $this->isSensitiveKey($normalizedKey, $value)) {
                 $data[$key] = self::MASK;
             } elseif (is_array($value)) {
-                $data[$key] = $this->redactArray(
-                    $value,
-                    $normalizedKey,
-                    $insidePayment || $normalizedKey === 'payment' || $normalizedKey === 'payments',
-                    $depth + 1
-                );
+                $data[$key] = $this->redactArray($value, $normalizedKey, $childInsidePayment, $depth + 1);
             } elseif (is_string($value)) {
-                $data[$key] = $this->redactString($value);
+                $data[$key] = $this->redactString($value, $normalizedKey, $childInsidePayment, $depth + 1);
             }
         }
 
@@ -244,9 +251,22 @@ class RedactSensitiveData
             return true;
         }
 
-        return $insidePayment
-            && $parentKey === 'properties'
-            && isset(self::PAYMENT_PERSONAL_PROPERTY_TYPE_IDS[(int) $data['typeId']]);
+        return $insidePayment && isset(self::PAYMENT_PERSONAL_PROPERTY_TYPE_IDS[(int) $data['typeId']]);
+    }
+
+    /**
+     * Whether a key marks a payment payload: a "payment(s)" node, or a REST
+     * route such as /rest/payments/1/properties used as the context key. The
+     * query string is ignored so /rest/orders?with[]=payments does not count.
+     *
+     * @param string $key
+     * @return bool
+     */
+    private function isPaymentKey(string $key): bool
+    {
+        $path = strtolower(explode('?', $key, 2)[0]);
+
+        return $path === 'payment' || $path === 'payments' || str_contains($path, '/payments');
     }
 
     /**
@@ -291,13 +311,38 @@ class RedactSensitiveData
      * Mask credentials and e-mail addresses inside free text, including JSON
      * that was serialised into a string before it was logged.
      *
+     * Request and response bodies are logged as serialised JSON strings; those
+     * are decoded, masked like any other payload and encoded again, so the
+     * personal-data keys inside them are covered too.
+     *
      * @param string $value
+     * @param string $parentKey Normalised key the string is stored under
+     * @param bool $insidePayment
+     * @param int $depth
      * @return string
      */
-    private function redactString(string $value): string
-    {
+    private function redactString(
+        string $value,
+        string $parentKey = '',
+        bool $insidePayment = false,
+        int $depth = 0
+    ): string {
         if ($value === '') {
             return $value;
+        }
+
+        $first = $value[0];
+        $last = $value[strlen($value) - 1];
+        if (($first === '{' && $last === '}') || ($first === '[' && $last === ']')) {
+            $decoded = json_decode($value, true);
+            if (is_array($decoded)) {
+                $encoded = json_encode(
+                    $this->redactArray($decoded, $parentKey, $insidePayment, $depth),
+                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION
+                );
+
+                return $encoded === false ? $value : $encoded;
+            }
         }
 
         if (str_contains($value, 'earer ') || str_contains($value, 'asic ')) {

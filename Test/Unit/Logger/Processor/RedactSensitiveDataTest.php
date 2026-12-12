@@ -150,6 +150,71 @@ class RedactSensitiveDataTest extends TestCase
         $this->assertSame('{\"refreshToken\":\"' . self::MASK . '\"}', $record->context['escaped']);
     }
 
+    public function testMasksPersonalDataInsideSerialisedRequestAndResponseBodies(): void
+    {
+        $orderRoute = '/rest/orders?orderIds=7838&with[]=addresses&with[]=payments&with[]=payments.properties';
+        $context = $this->process([
+            $orderRoute => [
+                'response_header' => ['content-type' => 'application/json'],
+                'response_body_full' => json_encode([
+                    'page' => 1,
+                    'entries' => [[
+                        'id' => 7838,
+                        'referrerId' => 9.0,
+                        'properties' => [['typeId' => 11, 'value' => 'order-property']],
+                        'contactReceiver' => [
+                            'id' => 5,
+                            'firstName' => 'Erika',
+                            'fullName' => 'Erika Mustermann',
+                            'privatePhone' => '030123456',
+                        ],
+                        'addresses' => [[
+                            'id' => 77,
+                            'name2' => 'Erika',
+                            'address1' => 'Hauptstr.',
+                            'postalCode' => '10115',
+                            'town' => 'Berlin',
+                            'countryId' => 1,
+                            'options' => [['typeId' => 4, 'value' => '+49 30 123456']],
+                        ]],
+                        'payments' => [[
+                            'id' => 9,
+                            'properties' => [['typeId' => 1, 'value' => 'TX-1'], ['typeId' => 11, 'value' => 'Erika M.']],
+                        ]],
+                    ]],
+                ], JSON_PRESERVE_ZERO_FRACTION),
+            ],
+            '/rest/payments/9/properties' => [
+                'request' => '{"paymentId":9,"typeId":11,"value":"Erika Mustermann"}',
+            ],
+            'note' => '{not json}',
+        ]);
+
+        $body = json_decode($context[$orderRoute]['response_body_full'], true);
+        $entry = $body['entries'][0];
+        $this->assertSame(7838, $entry['id']);
+        $this->assertSame(9.0, $entry['referrerId']);
+        // The route's query string mentions payments, but order properties are not payer data.
+        $this->assertSame('order-property', $entry['properties'][0]['value']);
+        $this->assertSame(self::MASK, $entry['contactReceiver']['firstName']);
+        $this->assertSame(self::MASK, $entry['contactReceiver']['fullName']);
+        $this->assertSame(self::MASK, $entry['contactReceiver']['privatePhone']);
+        $this->assertSame(5, $entry['contactReceiver']['id']);
+        foreach (['name2', 'address1', 'postalCode', 'town'] as $key) {
+            $this->assertSame(self::MASK, $entry['addresses'][0][$key], $key);
+        }
+        $this->assertSame(1, $entry['addresses'][0]['countryId']);
+        $this->assertSame(self::MASK, $entry['addresses'][0]['options'][0]['value']);
+        $this->assertSame('TX-1', $entry['payments'][0]['properties'][0]['value']);
+        $this->assertSame(self::MASK, $entry['payments'][0]['properties'][1]['value']);
+
+        $this->assertSame(
+            '{"paymentId":9,"typeId":11,"value":"' . self::MASK . '"}',
+            $context['/rest/payments/9/properties']['request']
+        );
+        $this->assertSame('{not json}', $context['note']);
+    }
+
     public function testKeyFragmentsDoNotMaskFlagsAndEmptyValuesStayVisible(): void
     {
         $context = $this->process([
