@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-16
+### Added
+- mask credentials and personal data in connector logs
+### Fixed
+- mask personal data inside serialised request and response bodies in logs
+- seed patch_list with Byte8 patch names before legacy-aliased patches run
+
 ## [3.5.0] - 2026-11-16
 ### Added
 - Installed Modules panel now surfaces the full Byte8 range in the discovery tier: Orbit (zero-downtime deployments), Horizon (AI catalog gateway), Sage / Xero / FreeAgent accounting connectors, SEO Suite, Cargoman private Composer registry and Magento Support & Maintenance retainers
